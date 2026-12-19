@@ -5,26 +5,31 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
-# --------------------------------------------------
-# PostgreSQL TEST DATABASE CONFIGURATION
-# --------------------------------------------------
 
-TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL",
-    "postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/Clinc_test"
-)
+# PostgreSQL Test Database Configuration
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
-# Prevent tests from accidentally using the main database
-if TEST_DATABASE_URL.rsplit("/", 1)[-1] != "Clinc_test":
+if not TEST_DATABASE_URL:
     raise RuntimeError(
-        "Tests must use the Clinc_test database"
+        "TEST_DATABASE_URL environment variable is required."
     )
 
-# Must be configured before importing app modules
+# Ensure tests only run against Clinc_test
+from sqlalchemy.engine import make_url
+
+database_name = make_url(TEST_DATABASE_URL).database
+
+if database_name != "Clinc_test":
+    raise RuntimeError(
+        "Tests must use the Clinc_test database."
+    )
+
+# Set database URL before importing application modules
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
 from app.main import app
 from app.database import Base, engine
+
 
 
 # --------------------------------------------------
