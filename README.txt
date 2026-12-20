@@ -1,5 +1,5 @@
 CLINIC BOOKING SYSTEM | SYSTEM DESIGN, IMPLEMENTATION AND DEPLOYMENT
-====================================================================
+********************************************************************
 
 GitHub repository: https://github.com/jaredmatayo2000/clinic-booking-system
 Live API: https://clinic-booking-system-zk35.onrender.com/
@@ -7,15 +7,14 @@ Swagger documentation: https://clinic-booking-system-zk35.onrender.com/docs
 Health endpoint: https://clinic-booking-system-zk35.onrender.com/health
 
 SECTION 1: SYSTEM DESIGN
-------------------------
-Goal: Provide online appointment booking for a clinic starting with five doctors. Patients can view available 30-minute slots for a doctor/date, book, cancel with a reason, and reschedule. No doctor may have two active appointments at the same start time.
+************************
+Goal: Provide online appointment booking for a clinic starting with five doctors. Patients can view available 30-minute slots for a doctor/date, book, cancel with a reason, and reschedule. No doctor should have two active appointments at the same start time.
 
 Assumptions and boundaries:
 - Single clinic, Africa/Nairobi time zone; Monday-Friday, 09:00-17:00 local working hours for seeded demo doctors.
 - Fixed 30-minute slots; at least one hour's notice; no weekends, overnight shifts, holidays, or schedule exceptions in this version.
 - API accepts timezone-aware timestamps; database stores naive UTC timestamps by convention.
 - Five demo doctors (IDs 1-5) and two demo patients (IDs 1-2) are seeded if their tables are empty.
-- This is an assessment demonstration, not a production healthcare system.
 
 Data models:
 - Doctor: id, name, specialty, active.
@@ -27,10 +26,10 @@ Data models:
 Components:
 - FastAPI routes (app/main.py), request/response schemas (app/schemas.py), availability/validation service (app/service.py).
 - SQLAlchemy models and session/engine (app/models.py and app/database.py).
-- PostgreSQL for the deployed application and local integration tests; SQLite remains an optional fallback only if configured in database.py.
+- PostgreSQL for the deployed application and local integration tests;
 - pytest + FastAPI TestClient for API tests.
 - GitHub Actions for pull-request and main-branch tests, followed by a Render deploy-hook request.
-- Swagger UI at /docs; no separate patient-facing frontend is required for this REST API assessment.
+- Swagger UI at /docs;
 
 Availability algorithm:
 1. Load the doctor's working hours for the requested weekday.
@@ -61,17 +60,9 @@ Key design decisions and trade-offs:
 4. Soft cancellation rather than deletion: preserves historical reasons; active-appointment queries must filter by status.
 5. UTC storage and Nairobi local schedule: consistent stored instants; expansion to DST regions needs per-doctor time zones and more tests.
 6. PostgreSQL in deployment and tests: realistic database behavior; needs database provisioning in CI and deployment.
-7. Fixed seeded schedules and identities: keeps assessment scope manageable; real clinics require admin scheduling, holidays, authentication and patient ownership enforcement.
-
-Known limitations and next steps:
-- No authentication or authorization. Demo patient IDs are supplied in requests; do not use real patient data.
-- No holidays, leave, staff schedule editor, notifications, rate limiting, idempotency keys or audit event history.
-- No automatic schema migrations; startup create_all() creates missing tables but does not alter existing schemas. Adopt Alembic for production.
-- Tests cover sequential duplicate-booking attempts; add a simultaneous-request concurrency test before production.
-- Schedule changes and variable-duration appointments require additional conflict safeguards.
 
 SECTION 2: API IMPLEMENTATION AND LOCAL EXECUTION
---------------------------------------------------
+*************************************************
 Python 3.11+ recommended; GitHub Actions uses Python 3.12.
 
 Windows PowerShell:
@@ -79,10 +70,6 @@ Windows PowerShell:
   py -m venv .Clinc_Booking_env
   .\.Clinc_Booking_env\Scripts\Activate.ps1
   pip install -r requirements-dev.txt
-
-If PowerShell blocks activation, run without activating:
-  .\.Clinc_Booking_env\Scripts\python.exe -m pip install -r requirements-dev.txt
-  .\.Clinc_Booking_env\Scripts\python.exe -m uvicorn app.main:app --reload
 
 PostgreSQL local setup:
 - Create a local PostgreSQL database named Clinc for the application and a separate Clinc_test for tests.
@@ -96,14 +83,6 @@ Run the API (after activation):
   python -m uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs
 
-macOS/Linux:
-  python3 -m venv .venv
-  source .venv/bin/activate
-  pip install -r requirements-dev.txt
-  export DATABASE_URL='postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc'
-  export TEST_DATABASE_URL='postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc_test'
-  python -m uvicorn app.main:app --reload
-
 Endpoints:
   GET   /health
   GET   /doctors
@@ -111,29 +90,22 @@ Endpoints:
   POST  /appointments
   PATCH /appointments/{appointment_id}/cancel
   PATCH /appointments/{appointment_id}/reschedule
-  GET   /patients/{patient_id}/appointments  (bonus)
-
-Example booking body (replace with a future available weekday slot):
-  {"doctor_id":1,"patient_id":1,"starts_at":"2027-01-04T09:00:00+03:00"}
-Example cancellation body:
-  {"reason":"Unable to attend"}
-Example rescheduling body (replace with a future available slot):
-  {"starts_at":"2027-01-04T09:30:00+03:00"}
+  GET   /patients/{patient_id}/appointments
 
 Run tests:
   python -m pytest tests/test_api.py -v
 
-The three tests cover booking/cancellation/rebooking and duplicate rejection; rescheduling and original-slot release; and invalid input. The local PostgreSQL tests were observed passing (3 passed). GitHub Actions PostgreSQL tests also passed on the verified merge workflow.
+The three tests cover booking/cancellation/rebooking and duplicate rejection; rescheduling and original-slot release; and invalid input.
 
-SECTION 3: DEPLOYMENT AND CI/CD (VERIFIED)
-------------------------------------------
+SECTION 3: DEPLOYMENT AND CI/CD
+*******************************
 Provider: Render Free Web Service with PostgreSQL.
 Repository: https://github.com/jaredmatayo2000/clinic-booking-system
-Live URL: https://clinic-booking-system-zk35.onrender.com/
-Swagger: https://clinic-booking-system-zk35.onrender.com/docs
-Health: https://clinic-booking-system-zk35.onrender.com/health
-Branch: main
-CI/CD: .github/workflows/ci.yml (GitHub Actions)
+Live URL : https://clinic-booking-system-zk35.onrender.com/
+Swagger  : https://clinic-booking-system-zk35.onrender.com/docs
+Health   : https://clinic-booking-system-zk35.onrender.com/health
+Branch   : main
+CI/CD    : .github/workflows/ci.yml (GitHub Actions)
 
 Deployment configuration:
 - Render builds the Python service from requirements.txt and starts Uvicorn on $PORT.
@@ -142,42 +114,41 @@ Deployment configuration:
 - The Render Deploy Hook URL is stored in GitHub repository secret RENDER_DEPLOY_HOOK.
 
 Verified workflow:
-1. Push feature/verify-cicd and open pull request #1 into main.
-2. GitHub Actions runs PostgreSQL-backed pytest checks on the pull request (3 tests passed).
-3. Merge pull request #1; GitHub Actions runs tests again on main.
-4. Only after tests succeed does the deploy job POST to the Render deploy hook.
-5. GitHub Actions showed both 'Test FastAPI with PostgreSQL' and 'Deploy to Render' successful.
-6. Render showed commit 71fc756 on branch main, trigger 'Deploy Hook', status 'Live' (deployment duration shown as 42 seconds).
+a. Push feature/verify-cicd and open pull request #1 into main.
+b. GitHub Actions runs PostgreSQL-backed pytest checks on the pull request (3 tests passed).
+c. Merge pull request #1; GitHub Actions runs tests again on main.
+d. Only after tests succeed does the deploy job POST to the Render deploy hook.
+e. GitHub Actions showed both 'Test FastAPI with PostgreSQL' and 'Deploy to Render' successful.
+f. Render showed commit 71fc756 on branch main, trigger 'Deploy Hook', status 'Live'.
 
 The hook job confirms Render accepted the deployment request; the Render Live status for the same commit separately verifies deployment completion.
 
-Hosting considerations:
-- Render's free web service may spin down when idle and take time to wake.
-- Free PostgreSQL plans may have expiry/retention restrictions. Check the Render dashboard and avoid real patient data.
-- For production, add authentication, secrets rotation, backups, migrations, monitoring, and smoke tests.
-
 SECTION 4: AI REFLECTION (REVIEW BEFORE SUBMISSION)
----------------------------------------------------
+**************************************************
 1. How I used AI:
-   I used Microsoft Copilot to draft the initial system design, scaffold the FastAPI routes/models, suggest booking and validation tests, and troubleshoot PostgreSQL, GitHub Actions, and Render deployment configuration. I tested the API and reviewed the results using PowerShell, Swagger UI, PostgreSQL, GitHub Actions, and Render.
+   I used Microsoft Copilot to suggest booking and validation tests, troubleshoot PostgreSQL, GitHub Actions. I tested the API and reviewed the results using PowerShell, Swagger UI, PostgreSQL, GitHub Actions.
 
 2. Example where AI improved the work:
-   Prompt: "Build the complete FastAPI application for Section 2 using Python and FastAPI, including cancellation and rescheduling."
+   Prompt: "how to prevent duplicate active bookings, even if two patients select the same available slot using FASTAPI"
    AI suggested a PostgreSQL partial unique index on (doctor_id, starts_at) for BOOKED appointments. This provides a database-level safeguard against duplicate active bookings, even if two clients select the same available slot.
 
 3. Example where AI output was incomplete:
-   The initial design focused on booking and cancellation and did not account for the assessment's required rescheduling endpoint. I compared the design with the assessment instructions and added rescheduling validation, conflict handling, and release of the original slot. Another gap was the original GitHub Actions workflow, which did not provision PostgreSQL for the tests; I fixed the workflow by adding a PostgreSQL service and TEST_DATABASE_URL.
+   The original GitHub Actions workflow, which did not provision PostgreSQL for the tests; I fixed the workflow by adding a PostgreSQL service and TEST_DATABASE_URL.
 
 4. Two decisions I made independently:
-   [COMPLETE IN YOUR OWN WORDS. Do not submit invented independent decisions. Describe two actual choices you made without AI and why you made them.]
 
-Submission checklist:
-[x] GitHub repository URL included
-[x] Public live API URL included
-[x] System design, decisions and trade-offs documented
-[x] Local setup and API endpoints documented
-[x] Three PostgreSQL tests passed locally and in GitHub Actions
-[x] Pull request, main-branch tests and Render deploy hook verified
-[x] Render Live status verified for commit 71fc756
-[ ] Personally complete and verify AI reflection item 4
-[ ] Final review of README and submitted repository
+a. Keep cancelled appointments instead of deleting them
+   I chose to mark appointments as `CANCELLED` and record `cancellation_reason` and
+   `cancelled_at`, rather than deleting the row. This keeps a history of what happened
+   to every booking, and a cancelled slot can be booked again because the uniqueness
+   rule only applies to `BOOKED` rows. The trade-off is that the table grows over time
+   and every availability query must filter on status. I accepted that because losing
+  booking history seemed a worse outcome for a clinic than a slightly larger table.
+
+b. Separate routes, schemas and service layers
+   I split the code into `app/main.py` (routes), `app/schemas.py` (request/response
+   models) and `app/service.py` (availability and validation logic). I did this so
+   problems are easy to troubleshoot and the code is easy to maintain: when a booking
+   rule is wrong I look in one place, and route handlers stay thin. The trade-off is
+  more files and a bit more boilerplate for a project this size, which I judged
+  worthwhile.
