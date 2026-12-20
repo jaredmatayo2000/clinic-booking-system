@@ -25,6 +25,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='Clinic Booking API', version='1.0.0', lifespan=lifespan)
 
+@app.get("/")
+def home():
+    return {
+        "message": "Welcome to the Clinic Booking System API",
+        "status": "running",
+        "documentation": "/docs",
+        "health": "/health"
+    }
+
 @app.get('/health')
 def health():
     return {'status': 'ok'}
