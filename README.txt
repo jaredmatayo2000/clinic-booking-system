@@ -1,132 +1,183 @@
-CLINIC BOOKING SYSTEM | SYSTEM DESIGN + IMPLEMENTATION
-======================================================
+CLINIC BOOKING SYSTEM | SYSTEM DESIGN, IMPLEMENTATION AND DEPLOYMENT
+====================================================================
 
-ASSESSMENT SECTION 1: SYSTEM DESIGN
------------------------------------
-Goal: Five doctors with weekday working hours, 30-minute slots, patient bookings, cancellations with reasons, and rescheduling. Show free slots for a selected doctor/date. A slot must never have two active bookings.
+GitHub repository: https://github.com/jaredmatayo2000/clinic-booking-system
+Live API: https://clinic-booking-system-zk35.onrender.com/
+Swagger documentation: https://clinic-booking-system-zk35.onrender.com/docs
+Health endpoint: https://clinic-booking-system-zk35.onrender.com/health
 
-Assumptions: One clinic in Africa/Nairobi; doctors work Monday-Friday 09:00-17:00 local time in this demonstration; 30-minute fixed duration; no weekends; bookings require at least 1 hour's notice. Time is stored as UTC in the database and API accepts timezone-aware timestamps. Patient and doctor records are seeded for demonstration. No schedule exceptions or overnight shifts in v1.
+SECTION 1: SYSTEM DESIGN
+------------------------
+Goal: Provide online appointment booking for a clinic starting with five doctors. Patients can view available 30-minute slots for a doctor/date, book, cancel with a reason, and reschedule. No doctor may have two active appointments at the same start time.
 
-Models:
+Assumptions and boundaries:
+- Single clinic, Africa/Nairobi time zone; Monday-Friday, 09:00-17:00 local working hours for seeded demo doctors.
+- Fixed 30-minute slots; at least one hour's notice; no weekends, overnight shifts, holidays, or schedule exceptions in this version.
+- API accepts timezone-aware timestamps; database stores naive UTC timestamps by convention.
+- Five demo doctors (IDs 1-5) and two demo patients (IDs 1-2) are seeded if their tables are empty.
+- This is an assessment demonstration, not a production healthcare system.
+
+Data models:
 - Doctor: id, name, specialty, active.
 - Patient: id, name, email (unique).
-- WorkingHours: doctor_id, weekday, start_time, end_time.
+- WorkingHours: id, doctor_id, weekday, start_time, end_time.
 - Appointment: id, doctor_id, patient_id, starts_at (UTC), status (BOOKED/CANCELLED), cancellation_reason, cancelled_at, created_at.
-- A partial unique database index on (doctor_id, starts_at) for BOOKED appointments prevents duplicate active reservations.
+- A PostgreSQL partial unique index on (doctor_id, starts_at) WHERE status = 'BOOKED' prevents duplicate active bookings for fixed slots.
 
 Components:
-- FastAPI REST application: routes, Pydantic input/output schemas, scheduling service.
-- SQLAlchemy ORM and relational database: SQLite for zero-config local development; PostgreSQL for deployment.
-- API docs: /docs; no separate frontend in this API-focused assessment.
-- pytest and FastAPI TestClient for automated booking tests.
-- GitHub Actions for pull-request tests and main-branch deploy trigger.
+- FastAPI routes (app/main.py), request/response schemas (app/schemas.py), availability/validation service (app/service.py).
+- SQLAlchemy models and session/engine (app/models.py and app/database.py).
+- PostgreSQL for the deployed application and local integration tests; SQLite remains an optional fallback only if configured in database.py.
+- pytest + FastAPI TestClient for API tests.
+- GitHub Actions for pull-request and main-branch tests, followed by a Render deploy-hook request.
+- Swagger UI at /docs; no separate patient-facing frontend is required for this REST API assessment.
 
-Availability: For the doctor's weekday schedule, generate local 30-minute boundaries, convert to UTC, discard slots less than 1 hour ahead and those with BOOKED appointments. Return sorted ISO-8601 UTC instants. Availability is informational; booking must validate again.
+Availability algorithm:
+1. Load the doctor's working hours for the requested weekday.
+2. Generate aligned 30-minute slots in Africa/Nairobi time.
+3. Convert slots to UTC and exclude bookings marked BOOKED.
+4. Exclude slots less than one hour from now.
+5. Return sorted UTC ISO-8601 timestamps.
+Availability is informational; the booking endpoint validates again because another request may reserve the slot first.
 
-Booking: Validate patient and active doctor, timezone-aware timestamp, 30-minute boundary, future notice window and working hours; insert in transaction. A unique index handles concurrent duplicate requests. Return 409 if occupied, 422 if invalid, 404 if doctor/patient missing.
+Booking:
+- Validate patient and active doctor, timezone-aware timestamp, 30-minute boundary, notice window and working hours.
+- Insert in a database transaction. The unique index prevents two active appointments for the same doctor/start.
+- Return HTTP 201 on success, 409 on an occupied slot, 422 for invalid scheduling input, or 404 for missing records.
 
-Cancellation: PATCH sets status CANCELLED and records reason and timestamp. The partial unique index stops applying, so the slot becomes available. Already-cancelled requests return 409.
+Cancellation:
+- PATCH changes BOOKED to CANCELLED, saves a cancellation reason and timestamp, and releases the unique-index slot.
+- A second cancellation returns HTTP 409.
 
-Rescheduling: PATCH validates the new slot exactly as for booking and updates starts_at in one transaction. If the new slot is occupied, the transaction rolls back, preserving the old booking. The old slot is released only on success. Cancelled appointments cannot be rescheduled (409).
+Rescheduling:
+- PATCH validates the proposed new time using the same rules as a new booking.
+- Update the existing appointment atomically; a conflicting target slot causes rollback and HTTP 409, retaining the original booking.
+- A successful move releases the original slot. Cancelled appointments cannot be rescheduled (409).
 
-Key decisions and trade-offs:
-1. Modular monolith over microservices: simpler to deploy/debug at five doctors; can separate services later.
-2. Generate slots on demand rather than pre-store them: flexible and small database; additional computation on each availability call.
-3. DB partial unique index rather than checking availability alone: concurrency-safe for fixed 30-minute slots; variable-duration appointments would require exclusion/overlap constraints.
-4. Soft cancellation rather than deletion: audit-friendly; queries must filter status.
-5. UTC storage with Africa/Nairobi schedule: consistent instants; other clinic time zones and DST would need per-doctor time zones.
-6. SQLite local, PostgreSQL cloud: easy local setup; production PostgreSQL provides stronger concurrent writes.
-7. Fixed working hours and demo identities: makes requirements testable quickly; real deployment needs authenticated patient identity, admin schedule editing, exceptions/leave, and migrations.
+Key design decisions and trade-offs:
+1. Modular monolith (FastAPI + PostgreSQL) instead of microservices: simpler to build and operate for five doctors; less independent scaling.
+2. Calculate slots from working hours rather than pre-store future slots: smaller data model and easier schedule representation; more read-time computation.
+3. Partial unique index rather than availability checks alone: protects fixed-slot concurrency at the database layer; variable durations would require overlap/exclusion constraints.
+4. Soft cancellation rather than deletion: preserves historical reasons; active-appointment queries must filter by status.
+5. UTC storage and Nairobi local schedule: consistent stored instants; expansion to DST regions needs per-doctor time zones and more tests.
+6. PostgreSQL in deployment and tests: realistic database behavior; needs database provisioning in CI and deployment.
+7. Fixed seeded schedules and identities: keeps assessment scope manageable; real clinics require admin scheduling, holidays, authentication and patient ownership enforcement.
 
-Important limitations: This assessment demonstration has NO authentication or patient ownership checks, so do not use it for real patient information or expose it as a production healthcare service. No holidays, leave, shift exceptions, per-doctor timezone, staff administration, rate limiting, idempotency keys, audit log, or notification delivery. Schedule editing is not exposed. Concurrent booking uniqueness is DB-enforced; broader schedule-editing synchronization is future work. Use Alembic migrations instead of create_all for a mature production system.
+Known limitations and next steps:
+- No authentication or authorization. Demo patient IDs are supplied in requests; do not use real patient data.
+- No holidays, leave, staff schedule editor, notifications, rate limiting, idempotency keys or audit event history.
+- No automatic schema migrations; startup create_all() creates missing tables but does not alter existing schemas. Adopt Alembic for production.
+- Tests cover sequential duplicate-booking attempts; add a simultaneous-request concurrency test before production.
+- Schedule changes and variable-duration appointments require additional conflict safeguards.
 
-ASSESSMENT SECTION 2: LOCAL EXECUTION
--------------------------------------
-Python 3.11+ recommended (3.12 used in CI).
+SECTION 2: API IMPLEMENTATION AND LOCAL EXECUTION
+--------------------------------------------------
+Python 3.11+ recommended; GitHub Actions uses Python 3.12.
 
 Windows PowerShell:
   cd clinic_booking
-  py -m venv .venv
-  .\.venv\Scripts\Activate.ps1
+  py -m venv .Clinc_Booking_env
+  .\.Clinc_Booking_env\Scripts\Activate.ps1
   pip install -r requirements-dev.txt
-  uvicorn app.main:app --reload
+
+If PowerShell blocks activation, run without activating:
+  .\.Clinc_Booking_env\Scripts\python.exe -m pip install -r requirements-dev.txt
+  .\.Clinc_Booking_env\Scripts\python.exe -m uvicorn app.main:app --reload
+
+PostgreSQL local setup:
+- Create a local PostgreSQL database named Clinc for the application and a separate Clinc_test for tests.
+- Set DATABASE_URL to your actual connection URL (do not commit passwords):
+  $env:DATABASE_URL = "postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc"
+- Set TEST_DATABASE_URL for automated tests:
+  $env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc_test"
+- URL-encode reserved characters in passwords. Never point TEST_DATABASE_URL to Clinc: the tests drop/recreate tables in Clinc_test.
+
+Run the API (after activation):
+  python -m uvicorn app.main:app --reload
+Open http://127.0.0.1:8000/docs
 
 macOS/Linux:
   python3 -m venv .venv
   source .venv/bin/activate
   pip install -r requirements-dev.txt
-  uvicorn app.main:app --reload
+  export DATABASE_URL='postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc'
+  export TEST_DATABASE_URL='postgresql+psycopg://postgres:<PASSWORD>@localhost:5432/Clinc_test'
+  python -m uvicorn app.main:app --reload
 
-Open http://127.0.0.1:8000/docs and try the API. Database is created on startup and seeds five doctors (IDs 1-5), Monday-Friday 09:00-17:00, and two sample patients (IDs 1 and 2). Default local DB is clinic.db.
+Endpoints:
+  GET   /health
+  GET   /doctors
+  GET   /doctors/{doctor_id}/availability?date=YYYY-MM-DD
+  POST  /appointments
+  PATCH /appointments/{appointment_id}/cancel
+  PATCH /appointments/{appointment_id}/reschedule
+  GET   /patients/{patient_id}/appointments  (bonus)
 
-API:
-  GET /health
-  GET /doctors
-  GET /doctors/1/availability?date=YYYY-MM-DD
-  POST /appointments
-      {"doctor_id":1,"patient_id":1,"starts_at":"2026-12-21T09:00:00+03:00"}
-  PATCH /appointments/1/cancel
-      {"reason":"Unable to attend"}
-  PATCH /appointments/1/reschedule
-      {"starts_at":"2026-12-21T09:30:00+03:00"}
-  GET /patients/1/appointments
-
-Use a future weekday date and time at least one hour ahead. The dates above are illustrative and will eventually be in the past.
+Example booking body (replace with a future available weekday slot):
+  {"doctor_id":1,"patient_id":1,"starts_at":"2027-01-04T09:00:00+03:00"}
+Example cancellation body:
+  {"reason":"Unable to attend"}
+Example rescheduling body (replace with a future available slot):
+  {"starts_at":"2027-01-04T09:30:00+03:00"}
 
 Run tests:
-  pytest -q
+  python -m pytest tests/test_api.py -v
 
-Tests verify duplicate booking rejection, cancellation and rebooking, rescheduling and original-slot release, occupied target rejection, cancelled-reschedule rejection, and input validation.
+The three tests cover booking/cancellation/rebooking and duplicate rejection; rescheduling and original-slot release; and invalid input. The local PostgreSQL tests were observed passing (3 passed). GitHub Actions PostgreSQL tests also passed on the verified merge workflow.
 
-ASSESSMENT SECTION 3: DEPLOYMENT AND CI/CD
+SECTION 3: DEPLOYMENT AND CI/CD (VERIFIED)
 ------------------------------------------
-Suggested provider: Render with managed PostgreSQL. Repository contains render.yaml for a Render Blueprint. Do not use SQLite on ephemeral cloud disks.
+Provider: Render Free Web Service with PostgreSQL.
+Repository: https://github.com/jaredmatayo2000/clinic-booking-system
+Live URL: https://clinic-booking-system-zk35.onrender.com/
+Swagger: https://clinic-booking-system-zk35.onrender.com/docs
+Health: https://clinic-booking-system-zk35.onrender.com/health
+Branch: main
+CI/CD: .github/workflows/ci.yml (GitHub Actions)
 
-1. Create a GitHub repository, commit all project files (not .venv or .db), and push to main.
-2. In Render, create a new Blueprint from the GitHub repository and approve its web service and PostgreSQL database. Review Render pricing and database retention before confirming.
-3. Verify https://YOUR-RENDER-SERVICE.onrender.com/health and /docs. Replace the placeholder below with the real public URL.
-4. In Render web service settings, create a Deploy Hook and copy its URL.
-5. In GitHub repository Settings > Secrets and variables > Actions, add secret RENDER_DEPLOY_HOOK with that URL.
-6. GitHub Actions (.github/workflows/ci.yml) runs pytest for every pull request and every push to main. A successful push to main (including a merged PR) triggers the Render deploy hook. Do not enable a second independent Render auto-deploy mechanism if you require tests to gate deployment.
-7. Open a PR with a change; verify tests. Merge into main; verify deploy job and deployed /health.
+Deployment configuration:
+- Render builds the Python service from requirements.txt and starts Uvicorn on $PORT.
+- DATABASE_URL is set as a Render environment variable to the cloud PostgreSQL connection string; do not commit it.
+- Render's independent Auto-Deploy is Off so tests can gate deployment.
+- The Render Deploy Hook URL is stored in GitHub repository secret RENDER_DEPLOY_HOOK.
 
-Public deployed URL: NOT YET DEPLOYED - insert actual URL after deployment.
-Deployment branch: main.
-Pipeline: PR -> tests; merge to main -> tests -> Render deploy hook.
+Verified workflow:
+1. Push feature/verify-cicd and open pull request #1 into main.
+2. GitHub Actions runs PostgreSQL-backed pytest checks on the pull request (3 tests passed).
+3. Merge pull request #1; GitHub Actions runs tests again on main.
+4. Only after tests succeed does the deploy job POST to the Render deploy hook.
+5. GitHub Actions showed both 'Test FastAPI with PostgreSQL' and 'Deploy to Render' successful.
+6. Render showed commit 71fc756 on branch main, trigger 'Deploy Hook', status 'Live' (deployment duration shown as 42 seconds).
 
-Caution: A deploy hook acknowledges the deployment request, not successful deployment completion. Check Render deployment status and health endpoint separately. For production, add Alembic migrations, auth, secrets management, backups, observability, and deployment smoke tests.
+The hook job confirms Render accepted the deployment request; the Render Live status for the same commit separately verifies deployment completion.
 
-ASSESSMENT SECTION 4: AI REFLECTION (HONEST DRAFT TO PERSONALIZE)
-----------------------------------------------------------------
-1. AI use: I used Microsoft Copilot to help draft the architecture/README, generate an initial FastAPI implementation, suggest booking tests, and prepare GitHub Actions/Render configuration. I reviewed and ran the output myself. [Edit to reflect what you actually did.]
-2. Helpful suggestion: Prompt: "Build the complete FastAPI application for the clinic booking assessment, including cancellation and rescheduling." The suggestion to enforce one active booking per doctor/start using a database partial unique index improved protection against simultaneous requests.
-3. Incomplete suggestion: An earlier design focused on booking/cancellation but omitted rescheduling. I caught this by comparing the design with Section 2 of the assessment PDF, then added the endpoint and rollback behavior.
-4. Independent decisions: [YOU MUST COMPLETE THESE YOURSELF. Identify two actual choices you personally made without AI and why. Do not claim suggested examples as your own.]
+Hosting considerations:
+- Render's free web service may spin down when idle and take time to wake.
+- Free PostgreSQL plans may have expiry/retention restrictions. Check the Render dashboard and avoid real patient data.
+- For production, add authentication, secrets rotation, backups, migrations, monitoring, and smoke tests.
+
+SECTION 4: AI REFLECTION (REVIEW BEFORE SUBMISSION)
+---------------------------------------------------
+1. How I used AI:
+   I used Microsoft Copilot to draft the initial system design, scaffold the FastAPI routes/models, suggest booking and validation tests, and troubleshoot PostgreSQL, GitHub Actions, and Render deployment configuration. I tested the API and reviewed the results using PowerShell, Swagger UI, PostgreSQL, GitHub Actions, and Render.
+
+2. Example where AI improved the work:
+   Prompt: "Build the complete FastAPI application for Section 2 using Python and FastAPI, including cancellation and rescheduling."
+   AI suggested a PostgreSQL partial unique index on (doctor_id, starts_at) for BOOKED appointments. This provides a database-level safeguard against duplicate active bookings, even if two clients select the same available slot.
+
+3. Example where AI output was incomplete:
+   The initial design focused on booking and cancellation and did not account for the assessment's required rescheduling endpoint. I compared the design with the assessment instructions and added rescheduling validation, conflict handling, and release of the original slot. Another gap was the original GitHub Actions workflow, which did not provision PostgreSQL for the tests; I fixed the workflow by adding a PostgreSQL service and TEST_DATABASE_URL.
+
+4. Two decisions I made independently:
+   [COMPLETE IN YOUR OWN WORDS. Do not submit invented independent decisions. Describe two actual choices you made without AI and why you made them.]
 
 Submission checklist:
-[ ] Public GitHub/GitLab repository URL
-[ ] Live deployed API URL
-[ ] README design, local run instructions, CI/CD notes
-[ ] Passing test evidence and working API endpoints
-[ ] Personally verified and completed AI reflection
-
-CI/CD VERIFICATION
------------------
-
-The Clinic Booking System uses GitHub Actions
-for automated testing and deployment.
-
-Continuous Integration:
-- Pull requests trigger PostgreSQL integration tests.
-- All three automated tests must pass.
-
-Continuous Deployment:
-- Changes merged into main trigger GitHub Actions.
-- Tests run before deployment.
-- Successful tests trigger deployment to Render.
-
-Live Application:
-https://clinic-booking-system-zk35.onrender.com/
-
-API Documentation:
-https://clinic-booking-system-zk35.onrender.com/docs
+[x] GitHub repository URL included
+[x] Public live API URL included
+[x] System design, decisions and trade-offs documented
+[x] Local setup and API endpoints documented
+[x] Three PostgreSQL tests passed locally and in GitHub Actions
+[x] Pull request, main-branch tests and Render deploy hook verified
+[x] Render Live status verified for commit 71fc756
+[ ] Personally complete and verify AI reflection item 4
+[ ] Final review of README and submitted repository
