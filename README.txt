@@ -109,3 +109,24 @@ Submission checklist:
 [ ] README design, local run instructions, CI/CD notes
 [ ] Passing test evidence and working API endpoints
 [ ] Personally verified and completed AI reflection
+
+CI/CD VERIFICATION
+-----------------
+
+The Clinic Booking System uses GitHub Actions
+for automated testing and deployment.
+
+Continuous Integration:
+- Pull requests trigger PostgreSQL integration tests.
+- All three automated tests must pass.
+
+Continuous Deployment:
+- Changes merged into main trigger GitHub Actions.
+- Tests run before deployment.
+- Successful tests trigger deployment to Render.
+
+Live Application:
+https://clinic-booking-system-zk35.onrender.com/
+
+API Documentation:
+https://clinic-booking-system-zk35.onrender.com/docs
